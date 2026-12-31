@@ -64,6 +64,7 @@ public:
     
     inline unsigned char getValue() const {return (card_data & (0b00001111));}
     inline unsigned char getSuite() const {return (card_data & (3<<4));}
+    inline unsigned char getUID()const {return card_data;}
 };
 
 class Deck

@@ -175,7 +175,7 @@ public:
 private:
     void setup_game()
     {
-        if(num_players<=1) throw std::runtime_error("To few players!");
+        if(num_players<=1) throw std::runtime_error("Too few players!");
         player_holds=std::vector<Hand>();
         for(int i=0;i<num_players;i++) player_holds.push_back(Hand());
         
@@ -205,7 +205,7 @@ public:
             std::cout << common_cards.get(i).to_string() <<"\n";
     }
     
-    void calculate_print(int type_id=0)
+    void calculate_print(int type_id=0)const
     {
         std::vector<int> hand_values;
         std::vector<double> fine_values;
