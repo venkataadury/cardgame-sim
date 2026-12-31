@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Canvas Game Loop & Template SVG Loader</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      font-family: sans-serif;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: crosshair;
+    }
+  </style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  // Fixed sprite pixel size (72 x 108)
+  const SPRITE_WIDTH = 72;
+  const SPRITE_HEIGHT = 108;
+  const TOTAL_SPRITES = 4;
+
+  let soundBuffer = null;
+  let audioStatus = 'Loading SVG assets...';
+
+  // --- DYNAMIC RESIZING ---
+  function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  // --- TEMPLATE LOOP IMAGE LOADER ---
+  // Object/dictionary storing images by quadrant number: spriteImages[1] .. spriteImages[4]
+  const suites=["CLUB", "DIAMOND", "HEART", "SPADE"]
+  const values=["ACE", "2", "3", "4","5", "6", "7", "8", "9", "10", "J", "Q", "K", "ACE"]
+  
+  const spriteImages = {};
+  let loadedCount = 0;
+
+  for (let i = 1; i <= suites.length; i++) {
+    for (let j = 1; j <= values.length; j++) {
+    const filename = `images/${suites[i-1]}_${values[j-1]}.svg`;
+    const img = new Image();
+
+    img.onload = () => {
+      loadedCount++;
+      if (loadedCount === TOTAL_SPRITES) {
+        audioStatus = 'Click any quadrant (Q1-Q4) to spawn sprites!';
+      }
+    };
+
+    img.onerror = () => {
+      audioStatus = `Error: Could not load ${filename}`;
+    };
+
+    img.src = filename;
+    spriteImages[values.length*(i-1)+j] = img;
+  }}
+
+  // State: Each sprite stores its normalized coords, speed, and quadrant ID (1-4)
+  const sprites = [];
+
+  // --- AUDIO SETUP ---
+  async function loadSound(url) {
+    try {
+      const response = await fetch(url);
+      const arrayBuffer = await response.arrayBuffer();
+      soundBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    } catch (error) {
+      console.warn('beep.wav not found, continuing without sound.');
+    }
+  }
+
+  function playWav(playbackRate = 1.0) {
+    if (!soundBuffer) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+
+    const source = audioCtx.createBufferSource();
+    source.buffer = soundBuffer;
+    source.playbackRate.value = playbackRate;
+    source.connect(audioCtx.destination);
+    source.start(0);
+  }
+
+  // --- QUADRANT HELPER (Returns 1, 2, 3, or 4) ---
+  function getQuadrant(nx, ny) {
+    const isRight = nx >= 0.5 ? 1 : 0;
+    const isBottom = ny >= 0.5 ? 2 : 0;
+    return 1 + isRight + isBottom;
+  }
+
+  // --- INPUT HANDLING ---
+  canvas.addEventListener('mousedown', (event) => {
+    if (loadedCount < TOTAL_SPRITES) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const nx = (event.clientX - rect.left) / canvas.width;
+    const ny = (event.clientY - rect.top) / canvas.height;
+    const nSpeed = 0.15 + Math.random() * 0.25;
+
+    // Returns 1, 2, 3, or 4 to match sprite_Q1.svg .. sprite_Q4.svg
+    const quadrant = getQuadrant(nx, ny);
+
+    sprites.push({
+      nx: nx,
+      ny: ny,
+      nSpeed: nSpeed,
+      quadrant: quadrant
+    });
+
+    const pitch = 0.75 + (1.0 - ny) * 0.5;
+    playWav(pitch);
+  });
+
+  // --- GAME LOOP (Update & Render) ---
+  let lastTime = 0;
+
+  function update(deltaTime) {
+    const normalizedHalfHeight = (SPRITE_HEIGHT / 2) / canvas.height;
+
+    for (const sprite of sprites) {
+      sprite.ny += sprite.nSpeed * deltaTime;
+
+      if (sprite.ny - normalizedHalfHeight > 1.0) {
+        sprite.ny = -normalizedHalfHeight;
+      }
+    }
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle divider lines showing Q1, Q2, Q3, Q4
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(canvas.width / 2, 0);
+    ctx.lineTo(canvas.width / 2, canvas.height);
+    ctx.moveTo(0, canvas.height / 2);
+    ctx.lineTo(canvas.width, canvas.height / 2);
+    ctx.stroke();
+
+    if (sprites.length === 0) {
+      ctx.fillStyle = '#888';
+      ctx.font = '20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(audioStatus, canvas.width / 2, canvas.height / 2 - 20);
+    }
+
+    for (const sprite of sprites) {
+      const pixelX = sprite.nx * canvas.width;
+      const pixelY = sprite.ny * canvas.height;
+      const img = spriteImages[sprite.quadrant];
+
+      ctx.drawImage(
+        img,
+        pixelX - SPRITE_WIDTH / 2,
+        pixelY - SPRITE_HEIGHT / 2,
+        SPRITE_WIDTH,
+        SPRITE_HEIGHT
+      );
+    }
+  }
+
+  function gameLoop(timestamp) {
+    const deltaTime = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    if (deltaTime < 0.1) {
+      update(deltaTime);
+    }
+
+    draw();
+    requestAnimationFrame(gameLoop);
+  }
+
+  loadSound('beep.wav');
+  requestAnimationFrame(gameLoop);
+</script>
+
+</body>
+</html>
