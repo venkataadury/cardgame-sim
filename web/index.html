@@ -63,6 +63,7 @@
       </div>
       <ul id="playerList"></ul>
       <button id="startBtn" class="host-btn">Start Game (Host)</button>
+      <button id="lobbyLeaveBtn" style="background: #d63031; color: #fff; margin-top: 8px; display: none;">Leave Lobby</button>
       <p id="statusText" style="color: #888; font-size: 14px; margin-top: 12px;">Connecting...</p>
     </div>
   </div>
@@ -76,6 +77,39 @@
       <p id="resultsStatus" style="color: #888; font-size: 14px; margin-top: 12px;"></p>
     </div>
   </div>
+  
+  <div id="hudControls" style="position: absolute; top: 20px; right: 20px; z-index: 5; display: none; text-align: right;">
+    <div id="Move">
+      <input type="text" id="betInput" placeholder="Bet an amount..." maxlength="12"
+        style="margin: 0; padding: 6px 8px; font-size: 13px; flex: 1;" />
+      <button id="betSendBtn" style="width: auto; padding: 6px 12px; font-size: 13px;">Bet!</button>
+      <button id="resignBtn" style="width: auto; padding: 6px 12px; font-size: 13px; background: #d63031; color: #fff;">Fold!</button>
+    </div>
+    <div id="hostKickPanel" style="margin-top: 12px;"></div>
+  </div>
+  
+  <!-- GLOBAL CHAT BOX (Visible across all phases) -->
+  <div id="chatContainer" style="
+    position: fixed; bottom: 20px; left: 20px; width: 320px;
+    background: rgba(20, 20, 28, 0.88); border: 1px solid #333;
+    border-radius: 8px; padding: 10px; z-index: 30;
+    display: flex; flex-direction: column; gap: 8px;
+  ">
+    <div id="chatMessages" style="
+      height: 140px; overflow-y: auto; font-size: 13px;
+      display: flex; flex-direction: column; gap: 4px;
+      word-wrap: break-word;
+    "></div>
+
+    <div style="display: flex; gap: 6px;">
+      <input type="text" id="chatInput" placeholder="Type a message..." maxlength="140"
+        style="margin: 0; padding: 6px 8px; font-size: 13px; flex: 1;" />
+      <button id="chatSendBtn"
+        style="width: auto; padding: 6px 12px; font-size: 13px;">Send</button>
+    </div>
+  </div>
+
+
 
   <!-- PHASE 2: GAME CANVAS -->
   <canvas id="gameCanvas"></canvas>
@@ -98,6 +132,48 @@
     const playerCount = document.getElementById('playerCount');
     const statusText = document.getElementById('statusText');
     const resultsStatus = document.getElementById('resultsStatus');
+    const resignBtn = document.getElementById('resignBtn');
+    const chatMessages = document.getElementById('chatMessages');
+    const chatInput = document.getElementById('chatInput');
+    const chatSendBtn = document.getElementById('chatSendBtn');
+    const betInput = document.getElementById('betInput');
+    const betSendBtn = document.getElementById('betSendBtn');
+    
+    function sendChatMessage() {
+      const text = chatInput.value.trim();
+      if (!text || myId === null) return; // Only joined players can chat
+
+      socket.send(JSON.stringify({ type: 'chat', text: text }));
+      chatInput.value = '';
+    }
+    chatSendBtn.addEventListener('click', sendChatMessage);
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChatMessage();
+      }
+      // Prevent game hotkeys (like WASD/Space) from firing while typing in chat
+      e.stopPropagation();
+    });
+    
+    function sendBetMessage() {
+      const text = betInput.value.trim();
+      if (!text || myId === null) return; // Only joined players can chat
+      
+      socket.send(JSON.stringify({ type: 'bet', text: text }));
+      betInput.value = '';
+    }
+    betSendBtn.addEventListener('click', sendBetMessage);
+    betInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendBetMessage();
+      }
+      // Prevent game hotkeys (like WASD/Space) from firing while typing in chat
+      e.stopPropagation();
+    });
+
+
 
     // Constants
     const SPRITE_WIDTH = 72;
@@ -124,6 +200,13 @@
     const spriteImages = {};
     const blankCard = new Image();
     blankCard.src = `images/blank.png`;
+    
+    const currency5=new Image(); currency5.src = `images/chip_5.svg`;
+    const currency10=new Image(); currency10.src = `images/chip_10.svg`;
+    const currency25=new Image(); currency25.src = `images/chip_25.svg`;
+    const currency50=new Image(); currency50.src = `images/chip_50.svg`;
+    const currency100=new Image(); currency100.src = `images/chip_100.svg`;
+    
     const suites=["HEART", "SPADE", "CLUB", "DIAMOND"]
     const values=["ACE", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "ACE"]
     
@@ -177,6 +260,47 @@
         myId = data.yourId;
         return;
       }
+      
+      if (data.type === 'removed') {
+      sessionStorage.removeItem('playerName');
+      myId = null;
+      amIHost = false;
+      currentPhase = 'LOBBY';
+
+      hudControls.style.display = 'none';
+      resultsOverlay.style.display = 'none';
+      lobbyOverlay.style.display = 'flex';
+      joinForm.style.display = 'block';
+      startBtn.style.display = 'none';
+      lobbyLeaveBtn.style.display = 'none';
+      statusText.textContent = data.message;
+      return;
+      }
+      
+      if (data.type === 'chat') {
+      const line = document.createElement('div');
+
+      const nameSpan = document.createElement('strong');
+      nameSpan.style.color = '#00cec9';
+      nameSpan.textContent = `${data.sender}: `;
+
+      const textSpan = document.createElement('span');
+      textSpan.style.color = '#eee';
+      textSpan.textContent = data.text; // textContent prevents HTML injection
+
+      line.appendChild(nameSpan);
+      line.appendChild(textSpan);
+      chatMessages.appendChild(line);
+
+      // Keep only the last 50 messages and auto-scroll to bottom
+      if (chatMessages.children.length > 50) {
+        chatMessages.removeChild(chatMessages.firstChild);
+      }
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+      return;
+    }
+
+
 
       if (!data.phase) return;
       currentPhase = data.phase;
@@ -184,12 +308,14 @@
       // PHASE 1: LOBBY
       if (currentPhase === 'LOBBY') {
         lobbyOverlay.style.display = 'flex';
+        hudControls.style.display = 'none';
         resultsOverlay.style.display = 'none';
         renderLobby(data.players, data.maxPlayers);
       }
       // PHASE 2: ACTIVE GAMEPLAY SNAPSHOT
       else if (currentPhase === 'PLAYING') {
         lobbyOverlay.style.display = 'none';
+        hudControls.style.display = 'flex';
         resultsOverlay.style.display = 'none';
 
         timeLeft = data.timeLeft;
@@ -206,6 +332,7 @@
       // PHASE 3: GAME OVER RESULTS
       else if (currentPhase === 'GAME_OVER') {
         lobbyOverlay.style.display = 'none';
+        hudControls.style.display = 'none';
         resultsOverlay.style.display = 'flex';
         renderResults(data.players);
       }
@@ -273,6 +400,11 @@
     resetBtn.addEventListener('click', () => {
       socket.send(JSON.stringify({ type: 'reset_lobby' }));
     });
+    
+    resignBtn.addEventListener('click', () => {
+      socket.send(JSON.stringify({ type: 'resign' }));
+    });
+
 
     // Prevent right-click context menu on canvas so right-click can spawn secret sprites
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -295,6 +427,14 @@
     
     function getSpriteImage(uid)
     {
+        switch(uid)
+        {
+            case -1: return currency5;
+            case -2: return currency10;
+            case -3: return currency25;
+            case -4: return currency50;
+            case -5: return currency100;
+        }
         if(uid==0) return blankCard;
         let suite_id=Math.floor(uid/16);
         let face_id=uid%16;
@@ -335,10 +475,10 @@
           if (img && img.complete) {
             ctx.drawImage(
               img,
-              -SPRITE_WIDTH / 2,
-              -SPRITE_HEIGHT / 2,
-              SPRITE_WIDTH,
-              SPRITE_HEIGHT
+              -(sp.wx || SPRITE_WIDTH) / 2,
+              -(sp.wy || SPRITE_HEIGHT) / 2,
+              (sp.wx || SPRITE_WIDTH),
+              (sp.wy || SPRITE_HEIGHT)
             );
           }
 
